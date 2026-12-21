@@ -24,6 +24,10 @@ import {
   type WorkbuddyModelProbeResult,
 } from '../../services/workbuddyService';
 import {
+  fetchWorkbuddyAiCloudModels,
+  probeWorkbuddyAiModel,
+} from '../../services/workbuddyAiService';
+import {
   clearWorkbuddyProbeRecord,
   parseProbeResetAt,
   setWorkbuddyProbeRecord,
@@ -39,7 +43,7 @@ interface CellState {
   error?: string;
 }
 
-type Props = ({ platform?: 'workbuddy'; accounts: WorkbuddyAccount[] }
+type Props = ({ platform?: 'workbuddy' | 'workbuddy_ai'; accounts: WorkbuddyAccount[] }
   | { platform: 'codebuddy_cn'; accounts: CodebuddyAccount[] }) & {
   currentAccountId?: string | null;
   /** 账号列表里已勾选的账号 id */
@@ -143,8 +147,16 @@ export function WorkbuddyModelProbeModal({
   const runTokenRef = useRef(0);
   const inFlightRef = useRef(false);
 
-  const probeModelFn = platform === 'codebuddy_cn' ? probeCodebuddyCnModel : probeWorkbuddyModel;
-  const fetchModelsFn = platform === 'codebuddy_cn' ? fetchCodebuddyCnCloudModels : fetchWorkbuddyCloudModels;
+  const probeModelFn = platform === 'codebuddy_cn'
+    ? probeCodebuddyCnModel
+    : platform === 'workbuddy_ai'
+      ? probeWorkbuddyAiModel
+      : probeWorkbuddyModel;
+  const fetchModelsFn = platform === 'codebuddy_cn'
+    ? fetchCodebuddyCnCloudModels
+    : platform === 'workbuddy_ai'
+      ? fetchWorkbuddyAiCloudModels
+      : fetchWorkbuddyCloudModels;
 
   // 账号套餐标识（与账号总览一致；探测矩阵账号列与锁定账号展示用）
   const planBadges = useMemo(() => {

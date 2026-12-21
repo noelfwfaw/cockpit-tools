@@ -2,7 +2,7 @@ import { invoke } from '@tauri-apps/api/core';
 import i18n from '../i18n';
 import type { WorkbuddyAccount } from '../types/workbuddy';
 import type { CheckinResponse, CheckinStatusResponse } from '../types/codebuddy';
-import type { WorkbuddyOAuthLoginStartResponse } from './workbuddyService';
+import type { WorkbuddyCloudModel, WorkbuddyModelProbeResult, WorkbuddyOAuthLoginStartResponse } from './workbuddyService';
 
 export const listAccounts = () => invoke<WorkbuddyAccount[]>('list_workbuddy_ai_accounts');
 export const deleteAccounts = (accountIds: string[]) =>
@@ -44,4 +44,19 @@ export async function checkinWorkbuddyAi(accountId: string): Promise<CheckinResp
 }
 export async function getCheckinStatusWorkbuddyAi(accountId: string): Promise<CheckinStatusResponse> {
   return await invoke('get_checkin_status_workbuddy_ai', { accountId });
+}
+
+// WorkBuddy AI 模型探测 / 模型目录（与旧版 WorkBuddy 同一套接口，域名为 workbuddy.ai）
+export async function probeWorkbuddyAiModel(
+  accountId: string,
+  model: string,
+  keepConversation: boolean,
+): Promise<WorkbuddyModelProbeResult> {
+  return await invoke('probe_workbuddy_ai_model', { accountId, model, keepConversation });
+}
+
+export async function fetchWorkbuddyAiCloudModels(
+  accountId: string,
+): Promise<WorkbuddyCloudModel[]> {
+  return await invoke('fetch_workbuddy_ai_cloud_models', { accountId });
 }

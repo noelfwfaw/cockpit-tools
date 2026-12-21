@@ -344,3 +344,26 @@ pub async fn run_workbuddy_ai_auto_checkin_now(
     )
     .await
 }
+
+#[tauri::command]
+pub async fn probe_workbuddy_ai_model(
+    account_id: String,
+    model: String,
+    keep_conversation: Option<bool>,
+) -> Result<crate::modules::workbuddy_model_probe::WorkbuddyModelProbeResult, String> {
+    let account = blocking(move || account::load(&account_id)).await?;
+    crate::modules::workbuddy_model_probe::probe_workbuddy_ai_model(
+        &account,
+        &model,
+        keep_conversation.unwrap_or(false),
+    )
+    .await
+}
+
+#[tauri::command]
+pub async fn fetch_workbuddy_ai_cloud_models(
+    account_id: String,
+) -> Result<Vec<crate::modules::workbuddy_model_probe::WorkbuddyCloudModel>, String> {
+    let account = blocking(move || account::load(&account_id)).await?;
+    crate::modules::workbuddy_model_probe::fetch_workbuddy_ai_cloud_models(&account).await
+}

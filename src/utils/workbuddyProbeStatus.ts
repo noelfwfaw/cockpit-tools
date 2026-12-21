@@ -11,8 +11,8 @@
 
 export type WorkbuddyProbeStatusKind = 'rate_limited' | 'error';
 
-/** 探测平台：WorkBuddy 与 CodeBuddy CN 同一后端、额度共享 */
-export type WorkbuddyProbePlatform = 'workbuddy' | 'codebuddy_cn';
+/** 探测平台：WorkBuddy 与 CodeBuddy CN 同一后端、额度共享；WorkBuddy AI 为独立平台 */
+export type WorkbuddyProbePlatform = 'workbuddy' | 'codebuddy_cn' | 'workbuddy_ai';
 
 export interface WorkbuddyProbeRecord {
   accountId: string;
@@ -39,6 +39,7 @@ const CHANGE_EVENT = 'agtools:workbuddy-probe-status';
  */
 export function probeSharedIdentityKey(accountId: string): string | null {
   const suffix = accountId
+    .replace(/^workbuddy_ai_/, '')
     .replace(/^workbuddy_/, '')
     .replace(/^codebuddy_cn_/, '');
   return suffix && suffix !== accountId ? suffix : null;

@@ -1685,6 +1685,8 @@ pub fn run() {
             modules::workbuddy_log_limits::scan_workbuddy_log_limits,
             commands::workbuddy::probe_codebuddy_cn_model,
             commands::workbuddy::fetch_codebuddy_cn_cloud_models,
+            commands::workbuddy_ai::probe_workbuddy_ai_model,
+            commands::workbuddy_ai::fetch_workbuddy_ai_cloud_models,
             // MiniMax Code Commands
             commands::minimax_code::list_minimax_code_accounts,
             commands::minimax_code::delete_minimax_code_account,

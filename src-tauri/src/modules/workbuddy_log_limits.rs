@@ -140,6 +140,11 @@ fn scan_and_cache_blocking(force: bool) -> Result<Vec<WorkbuddyLogLimit>, String
     for account in crate::modules::codebuddy_cn_account::list_accounts() {
         add_codebuddy_uid(&mut account_ids_by_uid, account.uid.as_deref(), &account.id);
     }
+    if let Ok(ai_accounts) = crate::modules::workbuddy_ai_account::list_available() {
+        for account in ai_accounts {
+            add_codebuddy_uid(&mut account_ids_by_uid, account.uid.as_deref(), &account.id);
+        }
+    }
     let items = scan_log_limits_for_uids(&roots, &account_ids_by_uid, now_ms);
 
     let mut cache = LOG_LIMITS_CACHE
@@ -269,7 +274,8 @@ fn add_codebuddy_uid(map: &mut HashMap<String, Vec<String>>, uid: Option<&str>, 
 
 fn log_identity_key(account_id: &str) -> &str {
     account_id
-        .strip_prefix("codebuddy_cn_")
+        .strip_prefix("workbuddy_ai_")
+        .or_else(|| account_id.strip_prefix("codebuddy_cn_"))
         .or_else(|| account_id.strip_prefix("workbuddy_"))
         .unwrap_or(account_id)
 }

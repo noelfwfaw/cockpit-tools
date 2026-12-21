@@ -12,6 +12,7 @@ import {
   probeCodebuddyCnModel,
   probeWorkbuddyModel,
 } from '../services/workbuddyService';
+import { probeWorkbuddyAiModel } from '../services/workbuddyAiService';
 import {
   bumpWorkbuddyProbeCheckedAt,
   expireWorkbuddyProbeRecoveries,
@@ -70,7 +71,11 @@ export function useWorkbuddyProbeAutoRecheck(
       pendingRechecks.add(key);
       try {
         const probe =
-          currentPlatform === 'codebuddy_cn' ? probeCodebuddyCnModel : probeWorkbuddyModel;
+          currentPlatform === 'codebuddy_cn'
+            ? probeCodebuddyCnModel
+            : currentPlatform === 'workbuddy_ai'
+              ? probeWorkbuddyAiModel
+              : probeWorkbuddyModel;
         const result = await probe(accountId, model, false);
         if (!stillCurrent()) return;
         if (result.status === 'available') {

@@ -2,11 +2,13 @@ use super::workbuddy_oauth::billing_headers;
 use serde_json::{json, Value};
 #[path = "workbuddy_probe_acp.rs"]
 mod acp;
-use acp::{looks_rate_limited, parse_acp_post_error, read_acp_reply};
+use acp::{looks_rate_limited, looks_restricted, parse_acp_post_error, read_acp_reply};
 
 pub(crate) const WORKBUDDY_WEB_ENDPOINT: &str = "https://www.workbuddy.cn";
 /// CodeBuddy CN 与 WorkBuddy 同构（额度共享），仅应用面域名不同。
 const CODEBUDDY_CN_WEB_ENDPOINT: &str = "https://www.codebuddy.cn";
+/// WorkBuddy AI（5.x 客户端，国际版账号）：与旧版接口路径同构，仅域名不同。
+const WORKBUDDY_AI_WEB_ENDPOINT: &str = "https://www.workbuddy.ai";
 
 /// 探测所需的账号字段（WorkBuddy / CodeBuddy CN 结构一致，抽出来复用同一套流程）。
 pub(crate) struct ProbeAccount<'a> {
@@ -84,6 +86,21 @@ pub async fn probe_model(
     probe_model_for(
         &ProbeAccount::from_workbuddy(account),
         WORKBUDDY_WEB_ENDPOINT,
+        model,
+        keep_conversation,
+    )
+    .await
+}
+
+/// WorkBuddy AI 平台的模型探测（与旧版 WorkBuddy 共用同一套接口契约，域名为 workbuddy.ai）。
+pub async fn probe_workbuddy_ai_model(
+    account: &crate::models::workbuddy::WorkbuddyAccount,
+    model: &str,
+    keep_conversation: bool,
+) -> Result<WorkbuddyModelProbeResult, String> {
+    probe_model_for(
+        &ProbeAccount::from_workbuddy(account),
+        WORKBUDDY_AI_WEB_ENDPOINT,
         model,
         keep_conversation,
     )
@@ -229,7 +246,7 @@ async fn probe_with_client(
             result.reply = reply;
         }
         Err(error) => {
-            result.status = if looks_rate_limited(&error) {
+            result.status = if looks_rate_limited(&error) || looks_restricted(&error) {
                 "rate_limited"
             } else if error.starts_with("WORKBUDDY_PROBE_") {
                 "unknown"
@@ -498,6 +515,17 @@ pub async fn fetch_cloud_models(
 ) -> Result<Vec<WorkbuddyCloudModel>, String> {
     fetch_cloud_models_for(
         WORKBUDDY_WEB_ENDPOINT,
+        &ProbeAccount::from_workbuddy(account),
+    )
+    .await
+}
+
+/// WorkBuddy AI 平台的实时模型目录（与旧版 WorkBuddy 同一套接口，域名不同）。
+pub async fn fetch_workbuddy_ai_cloud_models(
+    account: &crate::models::workbuddy::WorkbuddyAccount,
+) -> Result<Vec<WorkbuddyCloudModel>, String> {
+    fetch_cloud_models_for(
+        WORKBUDDY_AI_WEB_ENDPOINT,
         &ProbeAccount::from_workbuddy(account),
     )
     .await

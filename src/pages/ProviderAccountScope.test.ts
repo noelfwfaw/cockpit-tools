@@ -116,6 +116,10 @@ async function probeTargets(props: Record<string, unknown>) {
     '../../presentation/codebuddyPlanBadge': codebuddyPlanBadge,
     '../DiagnosticDialog': {},
     '../../utils/workbuddyProbeStatus': {},
+    '../../services/workbuddyAiService': {
+      fetchWorkbuddyAiCloudModels: async () => [{ id: 'mock' }],
+      probeWorkbuddyAiModel: async (id: string) => { ids.push('ai:' + id); return { status: 'unknown' }; },
+    },
     '../../services/workbuddyService': {
       fetchCodebuddyCnCloudModels: async () => [{ id: 'mock' }],
       probeCodebuddyCnModel: async (id: string) => { ids.push(id); return { status: 'unknown' }; },
@@ -155,4 +159,10 @@ test('CodeBuddy CN probe locks card actions and respects selected, current and a
   assert.deepEqual(await probeTargets({ ...batch, initialScope: 'all' }), ['a', 'b']);
   assert.deepEqual(await probeTargets({ ...batch, selectedAccountIds: [] }), ['a', 'b']);
   page.unmount();
+});
+
+test('WorkBuddy AI routes card and batch probes to the international service', async () => {
+  const props = { accounts, platform: 'workbuddy_ai', currentAccountId: 'a', selectedAccountIds: [] };
+  assert.deepEqual(await probeTargets({ ...props, lockedAccountId: 'b' }), ['ai:b']);
+  assert.deepEqual(await probeTargets(props), ['ai:a', 'ai:b']);
 });

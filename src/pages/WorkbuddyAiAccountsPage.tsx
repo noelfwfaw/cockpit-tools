@@ -1,10 +1,14 @@
-import { useEffect } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { listen } from '@tauri-apps/api/event';
+import { Crosshair } from 'lucide-react';
 import { ACCOUNTS_CHANGED_EVENT, type AccountSyncEventPayload } from '../utils/accountSyncEvents';
 import { CodebuddySuiteAccountsSharedView, type CodebuddySuiteAccountsPlatformConfig } from '../components/codebuddy-suite/CodebuddySuiteAccountsSharedView';
 import { WorkbuddyAiCheckinModal } from '../components/codebuddy-suite/CodebuddySuiteCheckinModal';
 import { WorkbuddyCreditsSummary } from '../components/codebuddy-suite/WorkbuddyCredits';
 import { PlatformOverviewTabsHeader } from '../components/platform/PlatformOverviewTabsHeader';
+import { WorkbuddyModelProbeModal } from '../components/workbuddy/WorkbuddyModelProbeModal';
+import { WorkbuddyProbeNotice } from '../components/workbuddy/WorkbuddyProbeNotice';
+import { useWorkbuddyProbeAutoRecheck } from '../hooks/useWorkbuddyProbeAutoRecheck';
 import { useProviderAccountsPage } from '../hooks/useProviderAccountsPage';
 import * as service from '../services/workbuddyAiService';
 import { useWorkbuddyAiAccountStore } from '../stores/useWorkbuddyAiAccountStore';
@@ -16,6 +20,11 @@ import {
 } from '../types/workbuddy';
 import { getWorkbuddyAiCredits } from '../utils/workbuddyCredits';
 import { getCodebuddySuitePlanBadge } from '../presentation/codebuddyPlanBadge';
+import { subscribeWorkbuddyProbeStatus } from '../utils/workbuddyProbeStatus';
+import {
+  refreshWorkbuddyLogLimits,
+  subscribeWorkbuddyLogLimits,
+} from '../utils/workbuddyLogLimits';
 
 const config: CodebuddySuiteAccountsPlatformConfig<WorkbuddyAccount> = {
   pageClassName: 'workbuddy-accounts-page',
@@ -80,6 +89,10 @@ const config: CodebuddySuiteAccountsPlatformConfig<WorkbuddyAccount> = {
 export function WorkbuddyAiAccountsPage() {
   const store = useWorkbuddyAiAccountStore();
   const { fetchAccounts } = store;
+  const [probeAccountId, setProbeAccountId] = useState<string | null>(null);
+  const [probeOpen, setProbeOpen] = useState(false);
+  const [probeVersion, setProbeVersion] = useState(0);
+
   useEffect(() => {
     const unlisten = listen<AccountSyncEventPayload>(ACCOUNTS_CHANGED_EVENT, ({ payload }) => {
       if (payload.platformId === 'workbuddy_ai' && payload.reason === 'quota') {
@@ -88,6 +101,22 @@ export function WorkbuddyAiAccountsPage() {
     });
     return () => { void unlisten.then((stop) => stop()); };
   }, [fetchAccounts]);
+
+  // 探测结果或客户端日志限流变化时刷新卡片上的受限标识
+  useEffect(() => {
+    const bump = () => setProbeVersion((v) => v + 1);
+    const unsubProbe = subscribeWorkbuddyProbeStatus(bump);
+    const unsubLog = subscribeWorkbuddyLogLimits(bump);
+    void refreshWorkbuddyLogLimits();
+    return () => {
+      unsubProbe();
+      unsubLog();
+    };
+  }, []);
+
+  // 恢复时间过后自动复测：确认恢复则在卡片提示后标注「已恢复」
+  useWorkbuddyProbeAutoRecheck(store.accounts, 'workbuddy_ai');
+
   const page = useProviderAccountsPage<WorkbuddyAccount>({
     platformKey: 'workbuddy_ai',
     oauthLogPrefix: 'WorkbuddyAiOAuth',
@@ -99,6 +128,26 @@ export function WorkbuddyAiAccountsPage() {
     getDisplayEmail: getWorkbuddyAccountDisplayEmail,
   });
 
+  const platformConfig = useMemo<CodebuddySuiteAccountsPlatformConfig<WorkbuddyAccount>>(() => ({
+    ...config,
+    // 每张卡片操作栏里的探测入口：点一下直接带上该账号打开探测弹窗
+    onBatchProbe: () => { setProbeAccountId(null); setProbeOpen(true); },
+    renderCardActionExtra: (account) => (
+      <button
+        type="button"
+        className="card-action-btn"
+        onClick={() => { setProbeOpen(false); setProbeAccountId(account.id); }}
+        title={page.t('workbuddy.modelProbe.title')}
+        aria-label={page.t('workbuddy.modelProbe.title')}
+        aria-haspopup="dialog"
+      >
+        <Crosshair size={14} />
+      </button>
+    ),
+    // 卡片内的模型受限标识（切号前一眼确认）：可点 × 关闭
+    renderCardNotice: (account) => <WorkbuddyProbeNotice accountId={account.id} />,
+  }), [page.t, probeVersion]);
+
   return (
     <div className="ghcp-accounts-page workbuddy-accounts-page workbuddy-ai-accounts-page">
       <PlatformOverviewTabsHeader platform="workbuddy_ai" active="overview" tabs={['overview']} />
@@ -106,9 +155,22 @@ export function WorkbuddyAiAccountsPage() {
         accounts={store.accounts}
         loading={store.loading}
         page={page}
-        platformConfig={config}
-        onRefreshAccounts={store.fetchAccounts}
+        platformConfig={platformConfig}
+        onRefreshAccounts={() => {
+          store.fetchAccounts();
+          void refreshWorkbuddyLogLimits(true);
+        }}
       />
+      {(probeOpen || probeAccountId) && (
+        <WorkbuddyModelProbeModal
+          platform="workbuddy_ai"
+          accounts={store.accounts}
+          currentAccountId={store.currentAccountId}
+          selectedAccountIds={Array.from(page.selected)}
+          lockedAccountId={probeAccountId}
+          onClose={() => { setProbeOpen(false); setProbeAccountId(null); }}
+        />
+      )}
     </div>
   );
 }

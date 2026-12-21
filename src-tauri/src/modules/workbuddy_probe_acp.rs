@@ -62,6 +62,21 @@ pub(super) fn looks_rate_limited(text: &str) -> bool {
         || low.contains("too many")
 }
 
+/// 模型受限（账号类型不允许使用该模型）判定。
+/// WorkBuddy AI 对 free 账号访问付费模型返回：
+/// `400 model [x] is not allowed for user type [personal_free_user]`（code 11158）。
+pub(super) fn looks_restricted(text: &str) -> bool {
+    let low = text.to_lowercase();
+    text.contains("模型受限")
+        || low.contains("not allowed for user type")
+        || low.contains("is not allowed for user")
+        || low.contains("model is not available")
+        || low.contains("model not available")
+        || low.contains("unsupported model")
+        || low.contains("not available for your")
+        || low.contains("model access denied")
+}
+
 /// 扫描 ACP POST 响应（JSON 或 SSE 行）里的错误/限流文案。
 /// 限流通常在 `session/prompt` 的响应里，包在
 /// `result._meta["codebuddy.ai/errorMessage"]` 的嵌套 JSON 字符串中。
@@ -72,13 +87,22 @@ pub(super) fn parse_acp_post_error(body: &str) -> Option<String> {
             continue;
         }
         if let Ok(value) = serde_json::from_str::<serde_json::Value>(payload) {
-            // 优先取客户端同款的错误展示文案（嵌套 JSON 字符串）。
-            if let Some(raw) = value
+            // 优先取客户端同款的错误展示文案（嵌套 JSON 字符串）：
+            // - `result._meta["codebuddy.ai/errorMessage"]`（session/prompt 响应）
+            // - `params._meta["codebuddy.ai/errorMessage"]`（WorkBuddy AI 的 session/endTurn 通知）
+            let raw_error = value
                 .get("result")
                 .and_then(|r| r.get("_meta"))
                 .and_then(|m| m.get("codebuddy.ai/errorMessage"))
                 .and_then(|v| v.as_str())
-            {
+                .or_else(|| {
+                    value
+                        .get("params")
+                        .and_then(|p| p.get("_meta"))
+                        .and_then(|m| m.get("codebuddy.ai/errorMessage"))
+                        .and_then(|v| v.as_str())
+                });
+            if let Some(raw) = raw_error {
                 let cleaned = serde_json::from_str::<serde_json::Value>(raw)
                     .ok()
                     .and_then(|inner| {
@@ -463,6 +487,21 @@ impl ReplyDecoder {
         }
         if let Some(error) = parse_acp_post_error(&value.to_string()) {
             outcome.error = Some(error);
+            return;
+        }
+        // session/endTurn 以 refusal 结束但没有 errorMessage 时，用已收到的错误文本兜底
+        // （WorkBuddy AI 会把错误文案同时作为 agent_message_chunk 下发）。
+        if value
+            .pointer("/params/stopReason")
+            .and_then(Value::as_str)
+            == Some("refusal")
+        {
+            let text = outcome.text.trim().to_string();
+            outcome.error = Some(if text.is_empty() {
+                "WORKBUDDY_PROBE_REFUSED".into()
+            } else {
+                text
+            });
             return;
         }
         if value

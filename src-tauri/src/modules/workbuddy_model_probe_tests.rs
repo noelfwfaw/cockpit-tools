@@ -175,3 +175,17 @@ fn cloud_models_parser_fails_closed_for_invalid_envelopes_or_empty_valid_models(
         assert!(parse_cloud_models(&value).is_err(), "{value}");
     }
 }
+
+#[test]
+fn international_end_turn_reports_model_permission_denial() {
+    let message = "400 model [example] is not allowed for user type [personal_free_user]";
+    let error = json!({"message": message, "data": {"code": 11158}});
+    let event = json!({
+        "method": "session/endTurn",
+        "params": {"_meta": {"codebuddy.ai/errorMessage": error.to_string()}}
+    });
+    let parsed = parse_acp_post_error(&format!("data: {event}")).unwrap();
+    assert_eq!(parsed, message);
+    assert!(looks_restricted(&parsed));
+    assert!(!looks_restricted("WORKBUDDY_PROBE_TIMEOUT"));
+}
