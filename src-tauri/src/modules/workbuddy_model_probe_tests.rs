@@ -189,3 +189,33 @@ fn international_end_turn_reports_model_permission_denial() {
     assert!(looks_restricted(&parsed));
     assert!(!looks_restricted("WORKBUDDY_PROBE_TIMEOUT"));
 }
+
+#[tokio::test]
+async fn overlapping_probes_share_one_request_but_later_probes_run_again() {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    let calls = Arc::new(AtomicUsize::new(0));
+    let counter = calls.clone();
+    let app = Router::new().route(
+        "/console/as/conversations/",
+        axum::routing::post(move || {
+            counter.fetch_add(1, Ordering::SeqCst);
+            async {
+                (StatusCode::FORBIDDEN, r#"{"message":"model access denied"}"#)
+            }
+        }),
+    );
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let base = format!("http://{}", listener.local_addr().unwrap());
+    let task = tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+    let source = account();
+    let account = ProbeAccount::from_workbuddy(&source);
+    let probe = |keep| probe_model_for(&account, &base, "model", keep);
+    let (first, duplicate, retained) = tokio::join!(probe(false), probe(false), probe(true));
+    for result in [first, duplicate, retained] {
+        assert_eq!(result.unwrap().status, "rate_limited");
+    }
+    assert_eq!(calls.load(Ordering::SeqCst), 2);
+    assert!(!probe(false).await.unwrap().keep_conversation);
+    assert_eq!(calls.load(Ordering::SeqCst), 3);
+    task.abort();
+}

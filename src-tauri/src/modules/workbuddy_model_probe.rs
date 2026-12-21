@@ -49,7 +49,7 @@ fn build_client() -> Result<reqwest::Client, String> {
         .map_err(|e| e.to_string())
 }
 
-#[derive(serde::Serialize)]
+#[derive(Clone, serde::Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct WorkbuddyModelProbeResult {
     pub status: String,
@@ -63,19 +63,23 @@ pub struct WorkbuddyModelProbeResult {
     pub cleanup_error: Option<String>,
 }
 
-static ACTIVE_PROBES: std::sync::LazyLock<
-    std::sync::Mutex<std::collections::HashSet<(String, String)>>,
-> = std::sync::LazyLock::new(Default::default);
+type ProbeKey = (String, String, String, bool);
+type ProbeFlight = tokio::sync::OnceCell<Result<WorkbuddyModelProbeResult, String>>;
 
-struct ProbeLease((String, String));
+fn probe_flight(key: ProbeKey) -> std::sync::Arc<ProbeFlight> {
+    use std::collections::HashMap;
+    use std::sync::{Arc, LazyLock, Mutex, Weak};
 
-impl Drop for ProbeLease {
-    fn drop(&mut self) {
-        ACTIVE_PROBES
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .remove(&self.0);
+    static ACTIVE: LazyLock<Mutex<HashMap<ProbeKey, Weak<ProbeFlight>>>> =
+        LazyLock::new(Default::default);
+    let mut active = ACTIVE.lock().unwrap_or_else(|e| e.into_inner());
+    active.retain(|_, flight| flight.strong_count() > 0);
+    if let Some(flight) = active.get(&key).and_then(Weak::upgrade) {
+        return flight;
     }
+    let flight = Arc::new(ProbeFlight::new());
+    active.insert(key, Arc::downgrade(&flight));
+    flight
 }
 
 pub async fn probe_model(
@@ -132,16 +136,14 @@ async fn probe_model_for(
     if model.is_empty() {
         return Err("WORKBUDDY_PROBE_MODEL_REQUIRED".into());
     }
-    let key = (account.id.to_string(), model.to_string());
-    if !ACTIVE_PROBES
-        .lock()
-        .unwrap_or_else(|e| e.into_inner())
-        .insert(key.clone())
-    {
-        return Err("WORKBUDDY_PROBE_BUSY".into());
-    }
-    let _lease = ProbeLease(key);
-    probe_with_client(&build_client()?, base, account, model, keep_conversation).await
+    // Manual batches and automatic rechecks can overlap. Share only identical live requests.
+    let flight = probe_flight((base.into(), account.id.into(), model.into(), keep_conversation));
+    flight
+        .get_or_init(|| async {
+            probe_with_client(&build_client()?, base, account, model, keep_conversation).await
+        })
+        .await
+        .clone()
 }
 
 async fn probe_with_client(
