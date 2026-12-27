@@ -168,7 +168,22 @@ test('CodeBuddy CN probe locks card actions and respects selected, current and a
 });
 
 test('WorkBuddy AI routes card and batch probes to the international service', async () => {
-  const props = { accounts, platform: 'workbuddy_ai', currentAccountId: 'a', selectedAccountIds: [] };
-  assert.deepEqual(await probeTargets({ ...props, lockedAccountId: 'b' }), ['ai:b']);
-  assert.deepEqual(await probeTargets(props), ['ai:a', 'ai:b']);
+  const page = renderPage('WorkbuddyAiAccountsPage', {
+    '@tauri-apps/api/event': { listen: async () => noop },
+    '../stores/useWorkbuddyAiAccountStore': { useWorkbuddyAiAccountStore: () => ({ accounts, currentAccountId: 'a' }) },
+    '../hooks/useProviderAccountsPage': { useProviderAccountsPage: () => ({ t, selected: new Set() }) },
+    '../hooks/useWorkbuddyProbeAutoRecheck': { useWorkbuddyProbeAutoRecheck: noop },
+    '../utils/workbuddyProbeStatus': { subscribeWorkbuddyProbeStatus: () => noop },
+    '../utils/workbuddyLogLimits': { subscribeWorkbuddyLogLimits: () => noop, refreshWorkbuddyLogLimits: noop },
+  });
+  const config = findProps(page.flush(), 'platformConfig')!.platformConfig;
+  const button = config.renderCardActionExtra(accounts[1]);
+  assert.equal(button.props['data-quick'], 'probe');
+  button.props.onClick();
+  const single = findProps(page.flush(), 'lockedAccountId')!;
+  assert.deepEqual(await probeTargets(single), ['ai:b']);
+  single.onClose();
+  config.onBatchProbe();
+  assert.deepEqual(await probeTargets(findProps(page.flush(), 'lockedAccountId')!), ['ai:a', 'ai:b']);
+  page.unmount();
 });
